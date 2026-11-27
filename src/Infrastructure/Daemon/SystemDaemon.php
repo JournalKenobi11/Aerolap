@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Daemon;
 
+use App\Console\Athlete\RecalibrateZonesConsoleCommand;
 use App\Console\Cache\PruneRenderCacheConsoleCommand;
 use App\Console\Import\RunAutomationRulesBackfillConsoleCommand;
 use App\Console\Import\RunFileImportConsoleCommand;
@@ -168,6 +169,24 @@ final class SystemDaemon implements Daemon
                     clock: $this->clock,
                     output: $this->getConsoleOutput(),
                     command: sprintf('bin/console %s', PruneRenderCacheConsoleCommand::NAME),
+                );
+                $process->start();
+
+                return resolve(true);
+            }
+        );
+
+        $extraConfiguredCronActionsOutput[] = sprintf('<info> - recalibrateAthleteZones: %s</info>', self::CRON_DAILY);
+        $actions[] = new Action(
+            key: 'recalibrateAthleteZones',
+            mutexTtl: 300,
+            expression: self::CRON_DAILY,
+            performer: function (): PromiseInterface {
+                $process = new CronProcess(
+                    cronActionId: 'recalibrateAthleteZones',
+                    clock: $this->clock,
+                    output: $this->getConsoleOutput(),
+                    command: sprintf('bin/console %s', RecalibrateZonesConsoleCommand::NAME),
                 );
                 $process->start();
 

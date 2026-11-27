@@ -19,6 +19,8 @@ use App\Domain\Athlete\PaceZone\TimeInPaceZones;
 use App\Domain\Dashboard\Widget\TrainingLoad\TrainingMetrics;
 use App\Domain\Settings\SettingsRepository;
 use App\Infrastructure\Exception\EntityNotFound;
+use App\Infrastructure\KeyValue\Key;
+use App\Infrastructure\KeyValue\KeyValueStore;
 use App\Infrastructure\Serialization\Json;
 use App\Infrastructure\Time\Clock\Clock;
 use App\Infrastructure\ValueObject\Time\DateRange;
@@ -42,6 +44,7 @@ final readonly class RunningAnalyticsService
         private AerobicDecouplingCalculator $aerobicDecouplingCalculator = new AerobicDecouplingCalculator(),
         private RaceTimePredictor $raceTimePredictor = new RaceTimePredictor(),
         private RunningStreamValidator $streamValidator = new RunningStreamValidator(),
+        private ?KeyValueStore $keyValueStore = null,
     ) {
     }
 
@@ -197,6 +200,40 @@ final readonly class RunningAnalyticsService
 
     public function resolvePaceZones(): PaceZones
     {
+        if ($this->keyValueStore instanceof KeyValueStore) {
+            try {
+                $decoded = Json::decode((string) $this->keyValueStore->find(Key::ZONE_RECALIBRATION));
+                $saved = is_array($decoded) ? ($decoded['paceZones'] ?? null) : null;
+                if (
+                    is_array($saved)
+                    && isset(
+                        $saved[PaceZone::ONE],
+                        $saved[PaceZone::TWO],
+                        $saved[PaceZone::THREE],
+                        $saved[PaceZone::FOUR],
+                        $saved[PaceZone::FIVE],
+                    )
+                ) {
+                    $buildZone = static fn (string $key): PaceZone => new PaceZone(
+                        name: $key,
+                        label: (string) ($saved[$key]['label'] ?? PaceZone::DEFAULT_LABELS[$key]),
+                        minPaceInSecPerKm: isset($saved[$key]['min']) ? (int) $saved[$key]['min'] : null,
+                        maxPaceInSecPerKm: isset($saved[$key]['max']) ? (int) $saved[$key]['max'] : null,
+                    );
+
+                    return PaceZones::create(
+                        $buildZone(PaceZone::ONE),
+                        $buildZone(PaceZone::TWO),
+                        $buildZone(PaceZone::THREE),
+                        $buildZone(PaceZone::FOUR),
+                        $buildZone(PaceZone::FIVE),
+                    );
+                }
+            } catch (EntityNotFound|\InvalidArgumentException) {
+                // Fall back to live telemetry detection when no valid snapshot is stored yet.
+            }
+        }
+
         $telemetryZones = $this->detectPaceZonesFromHeartRateTelemetry();
         if ($telemetryZones instanceof PaceZones) {
             return $telemetryZones;
